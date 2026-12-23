@@ -9,9 +9,9 @@ This repository contains its Express REST API. The Next.js frontend is maintaine
 - Email/password registration and login.
 - JWT-based authentication.
 - HTTP-only cookie-based authentication.
-- Google OAuth authentication with login nonce verification.
+- Google sign-in with ID token and login nonce verification.
 - Role-based access control (RBAC).
-- Administrator, instructor and student management.
+- Administrator, instructor and student role-based access.
 - Course and category management.
 - Published course listing.
 - User-scoped enrollment and payment history.
@@ -287,7 +287,7 @@ For payment processing, the backend communicates with SSLCommerz Sandbox and ver
 - Access administrative dashboard.
 - Manage users.
 - Manage categories.
-- Manage courses.
+- Review course records.
 - View enrollment records.
 - View payment records.
 
@@ -340,8 +340,13 @@ http://localhost:5000/api
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/courses` | Get published courses |
+| GET | `/courses/details/:slug` | Get published course details |
 | GET | `/courses/admin` | Administrator course listing |
 | GET | `/courses/mine` | Instructor-owned course listing |
+| GET | `/courses/mine/:id` | Get instructor-owned course details |
+| POST | `/courses` | Create an instructor-owned course |
+| PATCH | `/courses/:id` | Update an instructor-owned course |
+| DELETE | `/courses/:id` | Delete an eligible instructor-owned course |
 
 ### User Management
 
@@ -394,7 +399,7 @@ COMPLETED
 
 Eligible pending enrollments may also transition to `CANCELLED`.
 
-Enrollment status transitions are validated by the backend.
+Enrollment status transitions are validated by the backend. Instructor approval and completion use a conditional database update that checks the enrollment ID, course instructor ID and required previous status together. An inaccessible enrollment or invalid transition returns HTTP 409 without distinguishing between the two conditions.
 
 ## Payment Statuses
 
@@ -495,8 +500,35 @@ node --experimental-strip-types --test tests/commerce-policy.test.mjs
 | Administrator role-based GET access | 10/10 Passed |
 | Duplicate checkout prevention | Passed |
 | Logout session invalidation | Passed |
+| Course read ownership (manual) | 4/4 Passed |
+| Course update and delete ownership (manual) | 4/4 Passed |
+| Enrollment approval ownership (manual) | 2/2 Passed |
+| Enrollment completion ownership (manual) | 2/2 Passed |
 
-Cross-instructor resource ownership should also be tested using separate instructor accounts.
+### Manual Ownership Test Results
+
+| Scenario | Expected | Actual | Result |
+|---|---|---|---|
+| Own course appears in managed course listing | Included | Included | Passed |
+| Other instructor's course appears in managed course listing | Excluded | Excluded | Passed |
+| Access own managed course details | 200 | 200 | Passed |
+| Access another instructor's managed course details | 403 or 404 | 404 | Passed |
+| Update own dummy course | Successful update | 200; title verified | Passed |
+| Update another instructor's dummy course | Rejected | 404 | Passed |
+| Delete own dummy course | Successful deletion | 200; subsequent lookup 404 | Passed |
+| Delete another instructor's dummy course | Rejected | 404 | Passed |
+| Approve another instructor's paid demo enrollment | Rejected | 409; status remained PAID | Passed |
+| Approve own paid demo enrollment | 200; APPROVED | 200; APPROVED | Passed |
+| Complete another instructor's approved demo enrollment | Rejected | 409; status remained APPROVED | Passed |
+| Complete own approved demo enrollment | 200; COMPLETED | 200; COMPLETED | Passed |
+
+**Total: 12/12 manual ownership scenarios passed.**
+
+Two different instructor accounts were used. The foreign dummy course was verified from its owner's account after the update and delete attempts: its title and draft status remained unchanged. Enrollment status was checked before and after the authorized transitions and after each unauthorized attempt.
+
+The 409 responses are deliberate in the current enrollment status implementation; they indicate an inaccessible enrollment or a disallowed transition. The tests also confirmed that the authorized owner could perform the same valid transitions.
+
+These are observed results from the local assessment environment. They are not a comprehensive security audit or a substitute for testing after deployment.
 
 The default `npm test` script is a placeholder. Use the specific test commands documented above.
 
@@ -535,7 +567,7 @@ npm run build
 npx prisma migrate deploy
 ```
 
-Run migrations against the intended deployment database only.
+Run migrations against the intended deployment database only. On a fresh database, review the seed script and seed once if needed.
 
 ### Start Production Server
 
@@ -554,7 +586,7 @@ The production server runs the compiled JavaScript from the `dist/` directory.
 - Use SSLCommerz Sandbox for assessment purposes.
 - Do not use a public demo administrator account with real customer data.
 - Use a dedicated disposable database for public assessment demos.
-- Do not reuse exposed credentials in production.
+- Rotate previously exposed database, JWT and payment gateway credentials before deployment. Do not reuse them in production.
 - Verify authentication, permissions and payment callbacks after deployment.
 
 ## Related Repository

@@ -1,0 +1,27 @@
+model Course {
+  id           String @id @default(uuid()) @db.Uuid
+  instructorId String @db.Uuid
+  categoryId   String @db.Uuid
+
+  title        String       @db.VarChar(200)
+  slug         String       @unique @db.VarChar(255)
+  description  String       @db.Text
+  thumbnailUrl String?
+  duration     String?      @db.VarChar(100)
+  price        Decimal      @db.Decimal(12, 2)
+  status       CourseStatus @default(DRAFT)
+
+  instructor User     @relation(fields: [instructorId], references: [id], onDelete: Restrict)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+
+  enrollments Enrollment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([instructorId])
+  @@index([categoryId, status])
+  @@index([status, createdAt])
+  @@index([price])
+  @@map("courses")
+}

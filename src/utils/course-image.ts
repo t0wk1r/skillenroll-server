@@ -1,6 +1,13 @@
+import "dotenv/config";
+
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { writeFile, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
+
+import {
+  v2 as cloudinary,
+  type UploadApiResponse,
+} from "cloudinary";
 
 import { fileTypeFromBuffer } from "file-type";
 
@@ -11,11 +18,97 @@ import {
 
 import { ApiError } from "./api-error.js";
 
+// ================================
+// Image Configuration
+// ================================
+
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+
+const CLOUD_FOLDER = "skillenroll/courses";
+
 const allowedImageTypes = new Set([
   "image/jpeg",
   "image/png",
   "image/webp",
 ]);
+
+// ================================
+// Cloudinary Configuration
+// ================================
+
+function configureCloudinary() {
+  const cloudName =
+    process.env.CLOUDINARY_CLOUD_NAME?.trim();
+
+  const apiKey =
+    process.env.CLOUDINARY_API_KEY?.trim();
+
+  const apiSecret =
+    process.env.CLOUDINARY_API_SECRET?.trim();
+
+  if (!cloudName || !apiKey || !apiSecret) {
+    throw new ApiError(
+      503,
+      "Image storage is not configured.",
+    );
+  }
+
+  cloudinary.config({
+    cloud_name: cloudName,
+    api_key: apiKey,
+    api_secret: apiSecret,
+    secure: true,
+  });
+
+  return cloudName;
+}
+
+// ================================
+// Extract Managed Cloudinary ID
+// ================================
+
+function getManagedPublicId(
+  thumbnailUrl: string,
+  cloudName: string,
+): string | null {
+  let url: URL;
+
+  try {
+    url = new URL(thumbnailUrl);
+  } catch {
+    return null;
+  }
+
+  if (
+    url.protocol !== "https:" ||
+    url.hostname !== "res.cloudinary.com" ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    return null;
+  }
+
+  const prefix = `/${cloudName}/image/upload/`;
+
+  if (!url.pathname.startsWith(prefix)) {
+    return null;
+  }
+
+  const relativePath =
+    url.pathname.slice(prefix.length);
+
+  const match =
+    /^v\d+\/skillenroll\/courses\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(jpg|jpeg|png|webp)$/i.exec(
+      relativePath,
+    );
+
+  return match
+    ? `${CLOUD_FOLDER}/${match[1]}`
+    : null;
+}
 
 // ================================
 // Save Course Thumbnail
@@ -24,11 +117,14 @@ const allowedImageTypes = new Set([
 export async function saveCourseThumbnail(
   file: Express.Multer.File,
 ): Promise<string> {
-  if (!file.buffer.length) {
-    throw new ApiError(400, "The uploaded image is empty.");
+  if (!file.buffer?.length) {
+    throw new ApiError(
+      400,
+      "The uploaded image is empty.",
+    );
   }
 
-  if (file.buffer.length > 5 * 1024 * 1024) {
+  if (file.buffer.length > MAX_IMAGE_SIZE) {
     throw new ApiError(
       413,
       "Image size must not exceed 5 MB.",
@@ -51,20 +147,82 @@ export async function saveCourseThumbnail(
     );
   }
 
-  // Generate unique filename
-  const filename = `${randomUUID()}.${fileType.ext}`;
+  const cloudName = configureCloudinary();
 
-  const filePath = path.join(
-    COURSE_UPLOAD_DIR,
-    filename,
-  );
+  // Generate unique image ID
+  const publicId =
+    `${CLOUD_FOLDER}/${randomUUID()}`;
 
-  // Save file to local storage
-  await writeFile(filePath, file.buffer, {
-    flag: "wx",
-  });
+  let result: UploadApiResponse;
 
-  return `${COURSE_IMAGE_PATH}/${filename}`;
+  try {
+    // Upload directly from memory
+    result = await new Promise<UploadApiResponse>(
+      (resolve, reject) => {
+        const stream =
+          cloudinary.uploader.upload_stream(
+            {
+              resource_type: "image",
+              type: "upload",
+              public_id: publicId,
+              overwrite: false,
+              allowed_formats: [
+                "jpg",
+                "jpeg",
+                "png",
+                "webp",
+              ],
+            },
+            (error, uploaded) => {
+              if (error || !uploaded) {
+                reject(
+                  error ??
+                    new Error("No upload result."),
+                );
+
+                return;
+              }
+
+              resolve(uploaded);
+            },
+          );
+
+        stream.once("error", reject);
+        stream.end(file.buffer);
+      },
+    );
+  } catch {
+    throw new ApiError(
+      502,
+      "Image upload failed. Please try again.",
+    );
+  }
+
+  // Verify returned Cloudinary image URL
+  if (
+    result.public_id !== publicId ||
+    getManagedPublicId(
+      result.secure_url,
+      cloudName,
+    ) !== publicId
+  ) {
+    if (result.public_id === publicId) {
+      await cloudinary.uploader
+        .destroy(publicId, {
+          resource_type: "image",
+          type: "upload",
+          invalidate: true,
+        })
+        .catch(() => undefined);
+    }
+
+    throw new ApiError(
+      502,
+      "Image storage returned an unexpected URL.",
+    );
+  }
+
+  return result.secure_url;
 }
 
 // ================================
@@ -76,29 +234,84 @@ export async function deleteCourseThumbnail(
 ): Promise<void> {
   if (!thumbnailUrl) return;
 
-  const prefix = `${COURSE_IMAGE_PATH}/`;
+  // ================================
+  // Delete Legacy Local Image
+  // ================================
 
-  // Ignore external image URLs
-  if (!thumbnailUrl.startsWith(prefix)) {
+  const localPrefix = `${COURSE_IMAGE_PATH}/`;
+
+  if (thumbnailUrl.startsWith(localPrefix)) {
+    const filename =
+      thumbnailUrl.slice(localPrefix.length);
+
+    const validFilename =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp)$/i;
+
+    if (validFilename.test(filename)) {
+      await rm(
+        path.join(COURSE_UPLOAD_DIR, filename),
+        { force: true },
+      );
+    }
+
     return;
   }
 
-  const filename = thumbnailUrl.slice(prefix.length);
+  // ================================
+  // Delete Cloudinary Image
+  // ================================
 
-  // Accept only filenames generated by our upload system
-  const validFilename =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/i;
-
-  if (!validFilename.test(filename)) {
+  if (
+    !thumbnailUrl.startsWith(
+      "https://res.cloudinary.com/",
+    )
+  ) {
     return;
   }
 
-  const filePath = path.join(
-    COURSE_UPLOAD_DIR,
-    filename,
+  const cloudName =
+    process.env.CLOUDINARY_CLOUD_NAME?.trim();
+
+  if (!cloudName) {
+    throw new ApiError(
+      503,
+      "Image storage is not configured.",
+    );
+  }
+
+  const publicId = getManagedPublicId(
+    thumbnailUrl,
+    cloudName,
   );
 
-  await rm(filePath, {
-    force: true,
-  });
+  // Ignore images not managed by this app
+  if (!publicId) return;
+
+  configureCloudinary();
+
+  try {
+    const result =
+      await cloudinary.uploader.destroy(
+        publicId,
+        {
+          resource_type: "image",
+          type: "upload",
+          invalidate: true,
+        },
+      );
+
+    if (
+      result.result !== "ok" &&
+      result.result !== "not found"
+    ) {
+      throw new Error(
+        "Unexpected deletion result.",
+      );
+    }
+  } catch {
+    throw new ApiError(
+      502,
+      "Image cleanup failed.",
+    );
+  }
 }

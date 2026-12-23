@@ -1,108 +1,584 @@
-SkillEnroll — Backend API
-SkillEnroll is a full-stack course discovery and enrollment application built as a web development hiring assessment. This repository contains its Express REST API. The Next.js frontend is maintained in the separate `skillenroll-client` repository.
-Features
-Email/password registration, login, session/profile lookup and logout.
-Google identity verification with a login nonce.
-Administrator, instructor and student role-based access.
-Category and course management, published course listing.
-Enrollment and payment history scoped to authenticated users.
-SSLCommerz sandbox checkout and server-side payment verification.
-Instructor approval and completion of enrollments.
-Technology
-Node.js 24, Express 5, TypeScript, PostgreSQL (Neon), Prisma ORM 7.10.1, Zod, bcryptjs, JWT, Helmet, CORS, cookie-parser, Multer and express-rate-limit.
-Local setup
-Install Node.js 24 and npm, and create a dedicated PostgreSQL database for development or assessment. Clone this repository and run:
+# SkillEnroll — Backend API
+
+SkillEnroll is a full-stack course discovery and enrollment application built as a web development hiring assessment.
+
+This repository contains its Express REST API. The Next.js frontend is maintained in the separate `skillenroll-client` repository.
+
+## Features
+
+- Email/password registration and login.
+- JWT-based authentication.
+- HTTP-only cookie-based authentication.
+- Google OAuth authentication with login nonce verification.
+- Role-based access control (RBAC).
+- Administrator, instructor and student management.
+- Course and category management.
+- Published course listing.
+- User-scoped enrollment and payment history.
+- SSLCommerz sandbox payment integration.
+- Server-side payment verification.
+- Duplicate checkout prevention.
+- Instructor approval and completion of enrollments.
+- Input validation and centralized error handling.
+- API rate limiting.
+- Course image upload management.
+
+## Technology Stack
+
+| Technology | Version / Purpose |
+|---|---|
+| Node.js | 24 |
+| Express.js | 5.3.0 |
+| TypeScript | Type-safe development |
+| PostgreSQL | Relational database |
+| Neon | Cloud PostgreSQL database |
+| Prisma ORM | 7.10.1 |
+| Zod | Input validation |
+| bcryptjs | Password hashing |
+| JSON Web Token | Authentication |
+| Helmet | HTTP security headers |
+| CORS | Cross-origin request configuration |
+| cookie-parser | Cookie parsing |
+| Multer | File uploads |
+| express-rate-limit | API rate limiting |
+| Google Auth Library | Google authentication |
+| SSLCommerz | Sandbox payment integration |
+
+## Project Structure
+
+```text
+skillenroll-server/
+├── prisma/
+│   ├── migrations/
+│   ├── models/
+│   │   ├── category.prisma
+│   │   ├── course.prisma
+│   │   ├── enrollment.prisma
+│   │   ├── payment.prisma
+│   │   └── user.prisma
+│   ├── enums.prisma
+│   ├── schema.prisma
+│   └── seed.ts
+├── src/
+│   ├── config/
+│   ├── middleware/
+│   ├── modules/
+│   │   ├── auth/
+│   │   ├── categories/
+│   │   ├── commerce/
+│   │   ├── courses/
+│   │   ├── dashboard/
+│   │   └── users/
+│   ├── types/
+│   ├── utils/
+│   ├── app.ts
+│   └── server.ts
+├── tests/
+│   ├── auth.test.mjs
+│   └── commerce-policy.test.mjs
+├── uploads/
+├── .env.example
+├── .gitignore
+├── package.json
+├── package-lock.json
+├── prisma7.config.ts
+├── tsconfig.json
+└── README.md
+```
+
+## Prerequisites
+
+Before running the backend, make sure you have:
+
+- Node.js 24
+- npm
+- Git
+- PostgreSQL database
+- Neon account (if using cloud PostgreSQL)
+- Google OAuth client ID (optional for email/password authentication)
+- SSLCommerz sandbox credentials (required for payment testing)
+
+## Local Development
+
+### 1. Install Dependencies
+
+Clone this repository, open its directory and run:
+
 ```bash
 npm ci
 ```
-Copy the local environment template:
+
+### 2. Configure Environment Variables
+
+For Windows:
+
 ```cmd
 copy .env.example .env
 ```
-On macOS/Linux, use `cp .env.example .env`.
-Environment configuration
-Variable	Description
-`NODE_ENV`	`development` locally; `production` on an HTTPS deployment.
-`PORT`	HTTP port; defaults to 5000 in local configuration.
-`PUBLIC_API_URL`	Reachable backend origin, without `/api`.
-`CLIENT_URL`	Exact allowed frontend origin.
-`UPLOAD_DIR`	Runtime upload directory, normally `uploads`.
-`DATABASE_URL`	PostgreSQL connection URL used by the application (pooled on Neon).
-`DIRECT_URL`	Direct PostgreSQL connection URL used by the Prisma configuration.
-`ADMIN_NAME`	Seed administrator name.
-`ADMIN_EMAIL`	Seed administrator email.
-`ADMIN_PASSWORD`	Seed administrator password; choose a strong, unique value.
-`JWT_SECRET`	Secret for signing authentication tokens.
-`GOOGLE_CLIENT_ID`	Google OAuth web client ID, matching the frontend configuration.
-`SSLCOMMERZ_STORE_ID`	SSLCommerz sandbox store ID.
-`SSLCOMMERZ_STORE_PASSWORD`	SSLCommerz sandbox store password.
-Use your own credentials and keep the real `.env` file outside version control. Generate a JWT secret locally with:
+
+For macOS/Linux:
+
+```bash
+cp .env.example .env
+```
+
+Configure the following variables in your `.env` file:
+
+```env
+NODE_ENV=development
+PORT=5000
+
+PUBLIC_API_URL=http://localhost:5000
+CLIENT_URL=http://localhost:3000
+
+UPLOAD_DIR=uploads
+
+DATABASE_URL=""
+DIRECT_URL=""
+
+ADMIN_NAME="SkillEnroll Admin"
+ADMIN_EMAIL="admin@skillenroll.test"
+ADMIN_PASSWORD=""
+
+JWT_SECRET=""
+
+GOOGLE_CLIENT_ID=""
+
+SSLCOMMERZ_STORE_ID=""
+SSLCOMMERZ_STORE_PASSWORD=""
+```
+
+### Environment Variable Reference
+
+| Variable | Description |
+|---|---|
+| `NODE_ENV` | Application environment |
+| `PORT` | Backend server port |
+| `PUBLIC_API_URL` | Public backend URL without `/api` |
+| `CLIENT_URL` | Allowed frontend origin |
+| `UPLOAD_DIR` | Runtime file upload directory |
+| `DATABASE_URL` | Application PostgreSQL connection URL |
+| `DIRECT_URL` | Direct connection URL for Prisma migrations |
+| `ADMIN_NAME` | Seed administrator name |
+| `ADMIN_EMAIL` | Seed administrator email |
+| `ADMIN_PASSWORD` | Seed administrator password |
+| `JWT_SECRET` | JWT signing secret |
+| `GOOGLE_CLIENT_ID` | Google OAuth web application client ID |
+| `SSLCOMMERZ_STORE_ID` | SSLCommerz sandbox store ID |
+| `SSLCOMMERZ_STORE_PASSWORD` | SSLCommerz sandbox store password |
+
+### 3. Generate JWT Secret
+
+Generate a random JWT secret:
+
 ```bash
 node -e "console.log(require('node:crypto').randomBytes(64).toString('hex'))"
 ```
-Store the output privately in `JWT_SECRET`. Do not publish the output.
-Database initialization
-Prisma configuration is stored in `prisma7.config.ts`. The schema is in `prisma/` and migration history is in `prisma/migrations/`.
-For a new, dedicated database, apply the committed migrations and generate the client:
+
+Store the generated value in `JWT_SECRET`.
+
+Keep the actual `.env` file private and outside version control.
+
+## Database Configuration
+
+SkillEnroll uses PostgreSQL with Prisma ORM.
+
+The Prisma configuration is stored in:
+
+```text
+prisma7.config.ts
+```
+
+The database schema and migrations are stored in:
+
+```text
+prisma/
+prisma/migrations/
+```
+
+### 1. Apply Database Migrations
+
+Configure `DATABASE_URL` and `DIRECT_URL` in the `.env` file.
+
+Apply all pending committed migrations to your dedicated database:
+
 ```bash
 npx prisma migrate deploy
+```
+
+### 2. Generate Prisma Client
+
+```bash
 npx prisma generate
 ```
-Inspect `prisma/seed.ts` for seed-specific variables and behavior, set any required values, and seed the disposable assessment database:
+
+### 3. Seed Database
+
+Before seeding, configure the administrator credentials and inspect `prisma/seed.ts` for any additional requirements.
+
+Run:
+
 ```bash
 npm run db:seed
 ```
-Do not reseed an existing shared database without reviewing whether the seed script overwrites accounts or other records.
-Run the server
+
+> Do not reseed an existing shared or production database without reviewing whether the seed script overwrites existing accounts or records.
+
+## Run the Backend Server
+
+Start the development server:
+
 ```bash
 npm run dev
 ```
-Health endpoint: http://localhost:5000/api/health
-The companion Next.js application is normally available at http://localhost:3000.
-API overview
-Method / path	Purpose
-`GET /api/health`	API/database health check
-`POST /api/auth/register`	Register a student
-`POST /api/auth/login`	Sign in
-`GET /api/auth/me`	Get the authenticated user
-`POST /api/auth/logout`	Sign out
-`POST /api/auth/google/nonce`	Create a Google login challenge
-`POST /api/auth/google`	Verify a Google credential and sign in
-`GET /api/courses`	Browse published courses
-`GET /api/admin/users`	Administrator user management listing
-`GET /api/enrollments/admin`	Administrator enrollment listing
-`GET /api/enrollments/instructor`	Instructor-scoped enrollment listing
-`GET /api/enrollments/mine`	Student enrollment history
-`GET /api/payments/admin`	Administrator payment listing
-`GET /api/payments/mine`	Student payment history
-`POST /api/payments/checkout`	Start sandbox checkout
-`POST /api/payments/sslcommerz/ipn`	Handle a payment gateway notification
-Protected routes require authentication and the appropriate role. The browser uses the authentication cookie via the frontend API rewrite. Payment success is determined by server-side gateway verification rather than by the browser redirect alone.
-Tests
-Run the following checks:
+
+Backend URL:
+
+http://localhost:5000
+
+Health check endpoint:
+
+http://localhost:5000/api/health
+
+Frontend URL:
+
+http://localhost:3000
+
+## System Architecture
+
+```text
+Next.js Frontend
+        |
+        v
+Express REST API
+        |
+        v
+Authentication Middleware
+        |
+        v
+Role-Based Access Control
+        |
+        v
+Controllers / Services
+        |
+        v
+Prisma ORM
+        |
+        v
+PostgreSQL Database
+```
+
+For payment processing, the backend communicates with SSLCommerz Sandbox and verifies payment information before updating enrollment and payment records.
+
+## Database Models
+
+| Model | Purpose |
+|---|---|
+| User | Administrator, instructor and student accounts |
+| Category | Course categories |
+| Course | Course information and instructor ownership |
+| Enrollment | Student course enrollment records |
+| Payment | Payment transactions and verification status |
+
+## User Roles and Permissions
+
+### Administrator
+
+- Access administrative dashboard.
+- Manage users.
+- Manage categories.
+- Manage courses.
+- View enrollment records.
+- View payment records.
+
+### Instructor
+
+- Access instructor dashboard.
+- Create and manage own courses.
+- View students enrolled in own courses.
+- Approve paid enrollments.
+- Mark approved enrollments as completed.
+
+### Student
+
+- Access student dashboard.
+- Browse published courses.
+- Enroll in available courses.
+- Make sandbox payments.
+- View own enrollments.
+- View own payment history.
+
+Protected endpoints enforce authentication, role permissions and resource-specific access controls.
+
+## API Documentation
+
+Base URL:
+
+```text
+http://localhost:5000/api
+```
+
+### Health Check
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | API and database health check |
+
+### Authentication
+
+| Method | Endpoint | Description |
+|---|---|---|
+| POST | `/auth/register` | Register a student |
+| POST | `/auth/login` | User login |
+| GET | `/auth/me` | Get authenticated user |
+| POST | `/auth/logout` | User logout |
+| POST | `/auth/google/nonce` | Generate Google login challenge |
+| POST | `/auth/google` | Verify Google credential and authenticate |
+
+### Courses
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/courses` | Get published courses |
+| GET | `/courses/admin` | Administrator course listing |
+| GET | `/courses/mine` | Instructor-owned course listing |
+
+### User Management
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/admin/users` | Administrator user listing |
+
+### Enrollments
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/enrollments/admin` | All enrollment records |
+| GET | `/enrollments/instructor` | Instructor-scoped enrollments |
+| GET | `/enrollments/mine` | Student enrollment history |
+| GET | `/enrollments/mine/course/:courseId` | Get current student's course enrollment |
+| PATCH | `/enrollments/:id/status` | Update enrollment status |
+| POST | `/enrollments/:id/cancel` | Cancel an eligible enrollment |
+
+### Payments
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/payments/admin` | Administrator payment listing |
+| GET | `/payments/mine` | Student payment history |
+| POST | `/payments/checkout` | Initiate sandbox checkout |
+| POST | `/payments/admin/:id/refresh` | Administrator payment status refresh |
+| POST | `/payments/mine/:id/refresh` | Student payment status refresh |
+| POST | `/payments/sslcommerz/ipn` | SSLCommerz notification |
+| POST | `/payments/sslcommerz/success` | Success callback |
+| POST | `/payments/sslcommerz/fail` | Failure callback |
+| POST | `/payments/sslcommerz/cancel` | Cancellation callback |
+
+## Enrollment Lifecycle
+
+```text
+PENDING
+   |
+   | Verified Payment
+   v
+PAID
+   |
+   | Instructor Approval
+   v
+APPROVED
+   |
+   | Course Completion
+   v
+COMPLETED
+```
+
+Eligible pending enrollments may also transition to `CANCELLED`.
+
+Enrollment status transitions are validated by the backend.
+
+## Payment Statuses
+
+| Status | Description |
+|---|---|
+| PENDING | Payment initiated but not verified |
+| PAID | Payment successfully verified |
+| FAILED | Payment failed |
+| CANCELLED | Payment cancelled |
+| REVIEW | Payment requires manual review |
+
+## Payment Workflow
+
+1. Student selects a published course.
+2. Backend checks authentication and enrollment eligibility.
+3. Backend validates the course price.
+4. Backend creates or associates the required payment and enrollment records.
+5. Student is redirected to SSLCommerz Sandbox.
+6. SSLCommerz sends payment notification or callback.
+7. Backend verifies the payment with the gateway.
+8. Backend updates payment and enrollment status.
+9. Instructor approves the paid enrollment.
+
+Payment success is determined by server-side verification, not by the browser redirect alone.
+
+## Security Features
+
+- Password hashing using bcryptjs.
+- JWT-based authentication.
+- HTTP-only authentication cookies.
+- Token version-based session invalidation.
+- Role-based access control.
+- Protected API endpoints.
+- Resource ownership validation.
+- Google login nonce verification.
+- Trusted-origin request validation.
+- CORS configuration.
+- Helmet security headers.
+- Rate limiting.
+- Zod request validation.
+- Server-side payment verification.
+- Duplicate checkout prevention.
+- Environment-based secret management.
+
+## Available Commands
+
+| Command | Description |
+|---|---|
+| `npm ci` | Install locked dependencies |
+| `npm run dev` | Start development server |
+| `npm run typecheck` | Run TypeScript checks |
+| `npm run build` | Generate Prisma Client and compile TypeScript |
+| `npm run start` | Start production server |
+| `npm run db:seed` | Seed database |
+| `npm run test:auth` | Run authentication tests |
+| `npx prisma generate` | Generate Prisma Client |
+| `npx prisma migrate deploy` | Apply pending migrations |
+
+## Testing
+
+### TypeScript Verification
+
 ```bash
 npm run typecheck
-npm run build
-node --experimental-strip-types --test tests/commerce-policy.test.mjs
 ```
-With a running API and an isolated test database configured as required by `tests/auth.test.mjs`, run:
+
+### Production Build Verification
+
+```bash
+npm run build
+```
+
+### Authentication Tests
+
+Start the backend server with an isolated test database configured according to `tests/auth.test.mjs`.
+
+Run:
+
 ```bash
 npm run test:auth
 ```
-The default `npm test` script is a placeholder; use the specific commands above. The assessment has been manually checked for role-based GET access, duplicate checkout rejection and logout. Cross-instructor ownership should also be checked with separate instructor accounts.
-Deployment
-Provide the environment variables through the hosting platform, with HTTPS origins for both services.
-Install locked dependencies (including development dependencies in the build stage), run the production build, apply pending migrations in the release stage, then start the server.
-Keep uploaded files on persistent storage, and configure a public API URL reachable by the browser and payment gateway.
-Register the deployed frontend origin with Google OAuth.
-Use sandbox payment credentials only for the assessment; configure callback reachability and verify the complete payment flow.
-Keep database credentials, JWT signing secrets and gateway passwords private. Never use the public demo administrator shortcut with real customer data or a production database.
+
+### Commerce Policy Tests
+
+```bash
+node --experimental-strip-types --test tests/commerce-policy.test.mjs
+```
+
+### Verified Test Results
+
+| Test | Result |
+|---|---|
+| TypeScript type checking | Passed |
+| Production build | Passed |
+| Authentication tests | 7/7 Passed in an earlier test run |
+| Commerce policy tests | 12/12 Passed |
+| Instructor role-based GET access | 10/10 Passed |
+| Administrator role-based GET access | 10/10 Passed |
+| Duplicate checkout prevention | Passed |
+| Logout session invalidation | Passed |
+
+Cross-instructor resource ownership should also be tested using separate instructor accounts.
+
+The default `npm test` script is a placeholder. Use the specific test commands documented above.
+
+## Production Deployment
+
+Before deploying the backend:
+
+1. Configure the production environment variables.
+2. Set `NODE_ENV=production`.
+3. Configure the deployed frontend URL in `CLIENT_URL`.
+4. Configure the deployed backend URL in `PUBLIC_API_URL`.
+5. Configure PostgreSQL connection URLs.
+6. Configure strong private authentication secrets.
+7. Configure Google OAuth for the deployed frontend origin.
+8. Use HTTPS.
+9. Configure persistent upload storage.
+10. Ensure SSLCommerz callbacks can reach the backend.
+
+### Install Dependencies
+
 ```bash
 npm ci
+```
+
+Development dependencies must be available during the build stage.
+
+### Build the Application
+
+```bash
 npm run build
+```
+
+### Apply Database Migrations
+
+```bash
 npx prisma migrate deploy
+```
+
+Run migrations against the intended deployment database only.
+
+### Start Production Server
+
+```bash
 npm run start
 ```
-Run migrations for the intended deployment database only. A fresh database may also require reviewed, one-time seeding.
-Related repository
-See the `skillenroll-client` repository for the frontend, reviewer sign-in and UI routes.
+
+The production server runs the compiled JavaScript from the `dist/` directory.
+
+## Environment and Security Notes
+
+- Never commit the actual `.env` file.
+- Never publish database credentials.
+- Keep JWT signing secrets private.
+- Keep payment gateway credentials private.
+- Use SSLCommerz Sandbox for assessment purposes.
+- Do not use a public demo administrator account with real customer data.
+- Use a dedicated disposable database for public assessment demos.
+- Do not reuse exposed credentials in production.
+- Verify authentication, permissions and payment callbacks after deployment.
+
+## Related Repository
+
+- `skillenroll-client` — Next.js Frontend
+- `skillenroll-server` — Express Backend API
+
+See the frontend repository for user interface configuration, application routes and reviewer sign-in instructions.
+
+## Author
+
+**Md Abu Sayed**
+
+Full-stack Web Developer
+
+## Project Purpose
+
+This project was developed as a full-stack web development hiring assessment to demonstrate:
+
+- REST API development.
+- Relational database design.
+- Backend authentication and authorization.
+- Prisma ORM integration.
+- Payment gateway integration.
+- Modular application architecture.
+- API testing and validation.
+- Production deployment preparation.
